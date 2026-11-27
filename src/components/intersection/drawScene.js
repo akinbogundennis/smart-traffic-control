@@ -142,31 +142,35 @@ function drawStopLinesAndCrosswalks(ctx) {
   }
 }
 
-// Draw a straight-ahead arrow in each inbound lane pointing toward the centre.
-// Uses laneCenter so arrows always sit in the same inbound lanes the vehicles
-// use (drive-on-the-right, US).
+// Draw a straight-plus-turn arrow in each inbound lane pointing toward the
+// centre. Uses laneCenter so arrows always sit in the same inbound lanes the
+// vehicles use (drive-on-the-right, US).
 function drawDirectionalArrows(ctx) {
   ctx.fillStyle = COL.arrow
   const back = STOP + 55 // distance from centre where arrow sits
 
   for (let lane = 0; lane < LANES_PER_APPROACH; lane++) {
+    const turnDirection = lane === 0 ? 'left' : 'right'
+
     // North inbound, pointing down (west half).
-    arrow(ctx, laneCenter('north', lane), C - back, 'down')
+    combinedArrow(ctx, laneCenter('north', lane), C - back, 'down', turnDirection)
     // South inbound, pointing up (east half).
-    arrow(ctx, laneCenter('south', lane), C + back, 'up')
+    combinedArrow(ctx, laneCenter('south', lane), C + back, 'up', turnDirection)
     // West inbound, pointing right (south half).
-    arrow(ctx, C - back, laneCenter('west', lane), 'right')
+    combinedArrow(ctx, C - back, laneCenter('west', lane), 'right', turnDirection)
     // East inbound, pointing left (north half).
-    arrow(ctx, C + back, laneCenter('east', lane), 'left')
+    combinedArrow(ctx, C + back, laneCenter('east', lane), 'left', turnDirection)
   }
 }
 
-function arrow(ctx, x, y, dir) {
+function combinedArrow(ctx, x, y, dir, turnDirection) {
   ctx.save()
   ctx.translate(x, y)
   const rot = { up: 0, down: Math.PI, right: Math.PI / 2, left: -Math.PI / 2 }[dir]
   ctx.rotate(rot)
+
   ctx.beginPath()
+  // Straight arrow body.
   ctx.moveTo(0, -12)
   ctx.lineTo(6, 0)
   ctx.lineTo(2, 0)
@@ -175,6 +179,26 @@ function arrow(ctx, x, y, dir) {
   ctx.lineTo(-2, 0)
   ctx.lineTo(-6, 0)
   ctx.closePath()
+
+  // The lateral arrow overlaps the straight shaft, forming one silhouette.
+  // Canvas uses the nonzero fill rule, so the branch must wind the same way as
+  // the shaft or the overlap cancels out and leaves a gap. Mirroring the
+  // branch to the right flips its winding, so reverse the points to match.
+  const side = turnDirection === 'left' ? -1 : 1
+  const branch = [
+    [side * 12, 0],
+    [side * 6, -6],
+    [side * 6, -2],
+    [0, -2],
+    [0, 2],
+    [side * 6, 2],
+    [side * 6, 6],
+  ]
+  if (side > 0) branch.reverse()
+  ctx.moveTo(branch[0][0], branch[0][1])
+  for (let i = 1; i < branch.length; i++) ctx.lineTo(branch[i][0], branch[i][1])
+  ctx.closePath()
+
   ctx.fill()
   ctx.restore()
 }
