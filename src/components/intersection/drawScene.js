@@ -12,6 +12,7 @@ import {
   laneCenter,
 } from '../../utils/geometry.js'
 import { LANES_PER_APPROACH, LIGHT } from '../../utils/constants.js'
+import { flashOn, warningSignPositions } from './warningSigns.js'
 
 const COL = {
   ground: '#17211b',
@@ -142,31 +143,35 @@ function drawStopLinesAndCrosswalks(ctx) {
   }
 }
 
-// Draw a straight-ahead arrow in each inbound lane pointing toward the centre.
-// Uses laneCenter so arrows always sit in the same inbound lanes the vehicles
-// use (drive-on-the-right, US).
+// Draw a straight-plus-turn arrow in each inbound lane pointing toward the
+// centre. Uses laneCenter so arrows always sit in the same inbound lanes the
+// vehicles use (drive-on-the-right, US).
 function drawDirectionalArrows(ctx) {
   ctx.fillStyle = COL.arrow
   const back = STOP + 55 // distance from centre where arrow sits
 
   for (let lane = 0; lane < LANES_PER_APPROACH; lane++) {
+    const turnDirection = lane === 0 ? 'left' : 'right'
+
     // North inbound, pointing down (west half).
-    arrow(ctx, laneCenter('north', lane), C - back, 'down')
+    combinedArrow(ctx, laneCenter('north', lane), C - back, 'down', turnDirection)
     // South inbound, pointing up (east half).
-    arrow(ctx, laneCenter('south', lane), C + back, 'up')
+    combinedArrow(ctx, laneCenter('south', lane), C + back, 'up', turnDirection)
     // West inbound, pointing right (south half).
-    arrow(ctx, C - back, laneCenter('west', lane), 'right')
+    combinedArrow(ctx, C - back, laneCenter('west', lane), 'right', turnDirection)
     // East inbound, pointing left (north half).
-    arrow(ctx, C + back, laneCenter('east', lane), 'left')
+    combinedArrow(ctx, C + back, laneCenter('east', lane), 'left', turnDirection)
   }
 }
 
-function arrow(ctx, x, y, dir) {
+function combinedArrow(ctx, x, y, dir, turnDirection) {
   ctx.save()
   ctx.translate(x, y)
   const rot = { up: 0, down: Math.PI, right: Math.PI / 2, left: -Math.PI / 2 }[dir]
   ctx.rotate(rot)
+
   ctx.beginPath()
+  // Straight arrow body.
   ctx.moveTo(0, -12)
   ctx.lineTo(6, 0)
   ctx.lineTo(2, 0)
@@ -175,12 +180,34 @@ function arrow(ctx, x, y, dir) {
   ctx.lineTo(-2, 0)
   ctx.lineTo(-6, 0)
   ctx.closePath()
+
+  // The lateral arrow overlaps the straight shaft, forming one silhouette.
+  // Canvas uses the nonzero fill rule, so the branch must wind the same way as
+  // the shaft or the overlap cancels out and leaves a gap. Mirroring the
+  // branch to the right flips its winding, so reverse the points to match.
+  const side = turnDirection === 'left' ? -1 : 1
+  const branch = [
+    [side * 12, 0],
+    [side * 6, -6],
+    [side * 6, -2],
+    [0, -2],
+    [0, 2],
+    [side * 6, 2],
+    [side * 6, 6],
+  ]
+  if (side > 0) branch.reverse()
+  ctx.moveTo(branch[0][0], branch[0][1])
+  for (let i = 1; i < branch.length; i++) ctx.lineTo(branch[i][0], branch[i][1])
+  ctx.closePath()
+
   ctx.fill()
   ctx.restore()
 }
 
 // Signal heads for each approach, placed just outside the far corner of the box.
-export function drawSignals(ctx, lights) {
+// `timeMs` drives the flashing red used when the signal has failed.
+export function drawSignals(ctx, lights, timeMs = 0) {
+  const blink = flashOn(timeMs)
   const off = HALF_ROAD + 22
   const positions = {
     north: { x: C - HALF_ROAD - 14, y: C - off, label: 'N' },
@@ -189,11 +216,11 @@ export function drawSignals(ctx, lights) {
     west: { x: C - off, y: C + HALF_ROAD + 14, label: 'W' },
   }
   for (const dir of Object.keys(positions)) {
-    drawSignalHead(ctx, positions[dir], lights[dir])
+    drawSignalHead(ctx, positions[dir], lights[dir], blink)
   }
 }
 
-function drawSignalHead(ctx, p, state) {
+function drawSignalHead(ctx, p, state, blink) {
   const r = 7
   const gap = 2
   // Housing (vertical 3-lamp head).
@@ -202,7 +229,7 @@ function drawSignalHead(ctx, p, state) {
   ctx.fill()
 
   const lamps = [
-    { c: '#ff4d4d', on: state === LIGHT.RED },
+    { c: '#ff4d4d', on: state === LIGHT.RED || (state === LIGHT.FLASH_RED && blink) },
     { c: '#ffd23f', on: state === LIGHT.YELLOW },
     { c: '#3ddc84', on: state === LIGHT.GREEN },
   ]
@@ -229,32 +256,45 @@ function drawSignalHead(ctx, p, state) {
   ctx.textAlign = 'start'
 }
 
-// Sensor visualization overlay: a translucent detection zone on each inbound
-// approach with its live count/queue (prompt: "enable live sensor visualization").
-export function drawSensors(ctx, readings) {
-  if (!readings) return
+// Amber "proceed with caution" signs on every approach in rain or fog.
+export function drawWarningSigns(ctx, advisory, timeMs = 0) {
+  if (!advisory) return
+  const blink = flashOn(timeMs)
   ctx.save()
-  const zone = 70
-  const specs = {
-    north: { x: C, y: C - STOP - zone, w: HALF_ROAD, h: zone },
-    south: { x: C - HALF_ROAD, y: C + STOP, w: HALF_ROAD, h: zone },
-    west: { x: C - STOP - zone, y: C, w: zone, h: HALF_ROAD },
-    east: { x: C + STOP, y: C - HALF_ROAD, w: zone, h: HALF_ROAD },
+  for (const p of warningSignPositions()) {
+    // Diamond sign face.
+    const s = 11
+    ctx.beginPath()
+    ctx.moveTo(p.x, p.y - s)
+    ctx.lineTo(p.x + s, p.y)
+    ctx.lineTo(p.x, p.y + s)
+    ctx.lineTo(p.x - s, p.y)
+    ctx.closePath()
+    ctx.fillStyle = '#f2b51d'
+    ctx.fill()
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = '#151515'
+    ctx.stroke()
+    ctx.fillStyle = '#151515'
+    ctx.font = 'bold 12px system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('!', p.x, p.y + 1)
+    // Two beacons that flash alternately.
+    for (const [dx, lit] of [[-7, blink], [7, !blink]]) {
+      ctx.beginPath()
+      ctx.arc(p.x + dx, p.y - s - 4, 2.6, 0, Math.PI * 2)
+      ctx.fillStyle = lit ? '#ffcf3a' : '#4a3a12'
+      if (lit) {
+        ctx.shadowColor = '#ffcf3a'
+        ctx.shadowBlur = 8
+      }
+      ctx.fill()
+      ctx.shadowBlur = 0
+    }
   }
-  for (const dir of Object.keys(specs)) {
-    const s = specs[dir]
-    const r = readings[dir]
-    const intensity = Math.min(1, (r?.queueLength ?? 0) / 8)
-    ctx.fillStyle = `rgba(91,184,255,${0.08 + intensity * 0.22})`
-    ctx.fillRect(s.x, s.y, s.w, s.h)
-    ctx.strokeStyle = 'rgba(91,184,255,0.5)'
-    ctx.setLineDash([4, 4])
-    ctx.strokeRect(s.x, s.y, s.w, s.h)
-    ctx.setLineDash([])
-    ctx.fillStyle = '#bfe0ff'
-    ctx.font = '9px ui-monospace, monospace'
-    ctx.fillText(`${dir[0].toUpperCase()} q:${r?.queueLength ?? 0}`, s.x + 4, s.y + 12)
-  }
+  ctx.textAlign = 'start'
+  ctx.textBaseline = 'alphabetic'
   ctx.restore()
 }
 

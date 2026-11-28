@@ -13,7 +13,7 @@
 //   throughput       processed per simulated hour
 //   history          time series for charts (wait, queue, throughput)
 
-import { WORLD } from '../utils/geometry.js'
+import { spawnAlong, exitAlong, progress } from '../utils/geometry.js'
 import { VEHICLE, WEATHER } from '../utils/constants.js'
 
 export function createMetrics() {
@@ -30,6 +30,9 @@ export function createMetrics() {
     emergencyProcessed: 0,
     emergencyResponseSum: 0,
     emergencyResponseCount: 0,
+    hotspotReleases: 0, // greens ended early by the hotspot sensor
+    hotspotDwellSum: 0, // total dwell (s) of the vehicles that triggered releases
+    hotspotGreenSaved: 0, // total idle green (s) those releases cut short
     history: [], // [{ t, avgWait, queue, throughput }]
     _sinceSample: 0,
   }
@@ -48,15 +51,26 @@ export function recordExit(m, vehicle, simTime, weatherKey) {
 
   const travelTime = simTime - vehicle.spawnTime
   const weather = WEATHER[weatherKey] ?? WEATHER.clear
-  const freeFlowTime = WORLD / (VEHICLE.baseSpeed * weather.speedFactor)
+  const pathLength = progress(vehicle.dir, exitAlong(vehicle.dir)) - progress(vehicle.dir, spawnAlong(vehicle.dir))
+  const freeFlowTime = pathLength / (VEHICLE.baseSpeed * weather.speedFactor)
   const delay = Math.max(0, travelTime - freeFlowTime)
   m.totalDelay += delay
 }
 
-export function recordEmergency(m, responseTime) {
+// Record an emergency vehicle that cleared the intersection. `delay` is the time
+// it actually spent stopped on the way through (emergency vehicles do not wait
+// for a green, so this is what the response delay means now).
+export function recordEmergency(m, delay) {
   m.emergencyProcessed += 1
-  m.emergencyResponseSum += responseTime
+  m.emergencyResponseSum += delay
   m.emergencyResponseCount += 1
+}
+
+// Record a green that the hotspot sensor ended early.
+export function recordHotspotRelease(m, dwell, savedGreen) {
+  m.hotspotReleases += 1
+  m.hotspotDwellSum += dwell
+  m.hotspotGreenSaved += savedGreen
 }
 
 // Sample the instantaneous total queue length, and append to the time series
@@ -119,6 +133,9 @@ export function summarize(m) {
     throughput: throughputPerHour(m),
     emergencyProcessed: m.emergencyProcessed,
     avgEmergencyResponse: avgEmergencyResponse(m),
+    hotspotReleases: m.hotspotReleases,
+    avgHotspotDwell: m.hotspotReleases > 0 ? m.hotspotDwellSum / m.hotspotReleases : 0,
+    hotspotGreenSaved: m.hotspotGreenSaved,
     elapsed: m.elapsed,
   }
 }

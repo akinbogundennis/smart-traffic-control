@@ -26,7 +26,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
       <header className="sticky top-0 z-10 bg-panel/95 backdrop-blur border-b border-line">
-        <div className="max-w-[1500px] mx-auto px-5 py-3 flex items-center gap-6 flex-wrap">
+        <div className="max-w-[1800px] mx-auto px-5 py-3 flex items-center gap-6 flex-wrap">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-signal-green/15 border border-signal-green/40 flex items-center justify-center">
               <TrafficCone size={18} className="text-signal-green" />
@@ -54,7 +54,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1500px] w-full mx-auto px-5 py-5">
+      <main className="flex-1 max-w-[1800px] w-full mx-auto px-5 py-5">
         <ActivePage />
       </main>
     </div>

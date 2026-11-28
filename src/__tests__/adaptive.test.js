@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { computeGreen } from '../controllers/AdaptiveController.js'
-import { TIMING, WEATHER, PHASES } from '../utils/constants.js'
+import { TIMING, WEATHER } from '../utils/constants.js'
 
 function readingsWithQueue(nsQueue, ewQueue, nsWait = 0) {
   const base = { count: 0, queueLength: 0, arrivalRate: 0, avgWait: 0, avgSpeed: 0, occupancy: 0 }

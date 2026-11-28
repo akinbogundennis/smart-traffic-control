@@ -23,7 +23,6 @@ export function createEmergencyController() {
   return {
     active: null, // { dir, phase, requestedAt, grantedAt }
     processed: 0, // count of emergencies fully handled
-    responseTimes: [], // seconds from request to green, per event
   }
 }
 
@@ -48,7 +47,6 @@ export function emergencyDecide(ctrl, signal, { simTime, weather }) {
   if (signal.phaseKey === phase && isInGreen(signal)) {
     if (ctrl.active.grantedAt == null) {
       ctrl.active.grantedAt = simTime
-      ctrl.responseTimes.push(simTime - ctrl.active.requestedAt)
       return {
         preempt: true,
         event: { type: 'emergencyGranted', dir: ctrl.active.dir, responseTime: simTime - ctrl.active.requestedAt },
@@ -82,7 +80,4 @@ export function clearEmergency(ctrl) {
   ctrl.active = null
 }
 
-export function avgResponseTime(ctrl) {
-  if (ctrl.responseTimes.length === 0) return 0
-  return ctrl.responseTimes.reduce((s, t) => s + t, 0) / ctrl.responseTimes.length
-}
+

@@ -29,6 +29,7 @@ export function useSimulation(initialConfig) {
     volumeKey: 'normal',
     totalRate: 0.5,
     demand: { north: 1, south: 1, east: 1, west: 1 },
+    signalFailure: false,
     seed: '42',
     ...initialConfig,
   })

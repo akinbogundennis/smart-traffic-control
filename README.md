@@ -43,7 +43,8 @@ emergency-vehicle priority and adapting to adverse weather?
 - **Tailwind CSS** — styling
 - **Recharts** — performance charts
 - **Lucide React** — icons
-- **HTML5 Canvas** — animated top-down intersection
+- **Three.js + React Three Fiber** — 3D intersection view (lazy-loaded)
+- **HTML5 Canvas** — 2D fallback view when WebGL is unavailable
 - **Vitest + jsdom** — automated tests
 
 No backend, database, or paid APIs. Runs fully locally.
@@ -54,7 +55,8 @@ No backend, database, or paid APIs. Runs fully locally.
 
 - **Node.js 18 or newer** (developed on Node 24). Check with `node --version`.
 - **npm 9 or newer** (ships with Node). Check with `npm --version`.
-- A modern browser with HTML5 Canvas support (Chrome, Edge, Firefox, Safari).
+- A modern browser with WebGL (Chrome, Edge, Firefox, Safari). Without WebGL
+  the app falls back to a 2D canvas view.
 
 No backend, database, environment variables, or paid APIs are required. The app
 runs entirely in the browser.
@@ -75,8 +77,8 @@ cd smart-traffic-control
 npm install
 ```
 
-This installs React, Vite, Tailwind CSS, Recharts, Lucide React, and the Vitest
-test tooling.
+This installs React, Vite, Tailwind CSS, Recharts, Lucide React, Three.js,
+React Three Fiber, and the Vitest test tooling.
 
 ### 3. Run the development server
 
@@ -124,9 +126,11 @@ npm run test:watch # re-run on file changes
    affects the live simulation.
 4. Click an **Emergency vehicle** direction to inject an ambulance and watch the
    safe priority handling.
-5. Open **Analytics** or **Scenario Testing** to run both controllers against
+5. Tick **Simulate signal failure** to switch every light to flashing red and
+   run the intersection as an all-way stop.
+6. Open **Analytics** or **Scenario Testing** to run both controllers against
    identical traffic and compare the measured results.
-6. **System Architecture** and **About Project** document the design.
+7. **System Architecture** and **About Project** document the design.
 
 ### Troubleshooting
 
@@ -147,7 +151,27 @@ npm run test:watch # re-run on file changes
 - Traffic volume presets (Low / Normal / Rush Hour / Heavy / Custom) and
   per-direction demand sliders.
 - Weather presets (Clear / Heavy Rain / Fog) affecting movement and timing.
-- Emergency vehicle injection from any approach with safe priority.
+  In rain and fog the adaptive controller lengthens greens, raises minimum
+  greens, and needs a longer clear distance before a hotspot early release.
+- "Proceed with caution" warning in rain and fog: a dashboard banner, flashing
+  amber roadside signs on every approach, and an event-log entry.
+- Signal failure mode: all lights flash red and the intersection runs as an
+  all-way stop. Every vehicle stops at the line, and vehicles go in the order
+  they stopped (simultaneous arrivals yield to the right). Emergency vehicles
+  keep priority.
+- Emergency vehicle injection from any approach with safe priority. The
+  emergency vehicle rides the lane line, and cars ahead slow so it can pass.
+- Hotspot detection: a zone 100 px before each stop line. In adaptive mode, a
+  vehicle stopped in a red approach's hotspot ends the green early when the
+  green approach is empty.
+- Intersection access manager: vehicles from conflicting roads never occupy
+  the box together; ties go to whoever arrived first, then the vehicle on the
+  right.
+- Turns (US, drive on the right): lane 0 may turn left, lane 1 may turn right.
+  Left turns yield to oncoming traffic, commit once started, and may complete
+  at the end of green. No turn on red.
+- 3D intersection view with signal heads, lane arrows, crosswalks, hotspots,
+  weather effects, and smooth turning curves. Falls back to 2D canvas.
 - Live sensor visualization toggle.
 - Live metrics: generated, processed, avg wait, current/avg/max queue,
   throughput per hour, avg travel delay, phase, green time, emergencies.
@@ -173,7 +197,8 @@ and dispatch operator actions.
 src/
 ├── components/
 │   ├── common/        Panel, StatCard
-│   ├── intersection/  IntersectionCanvas + canvas draw helpers
+│   ├── intersection/  IntersectionCanvas (picks 3D or 2D), 2D draw helpers
+│   │   └── three/     3D scene: roads, signals, vehicles, hotspots, weather
 │   ├── controls/      ControlPanel
 │   ├── dashboard/     pages: Simulation, Analytics, Scenario, Architecture, About
 │   └── analytics/     LiveCharts, ComparisonView
@@ -182,6 +207,8 @@ src/
 │   ├── SimulationClock.js    fixed-timestep clock
 │   ├── VehicleGenerator.js   seeded arrivals
 │   ├── VehicleMovement.js    car-following + signal-aware physics
+│   ├── IntersectionManager.js who may enter the box (conflicts, all-way stop)
+│   ├── turns.js              left/right turn rules and yielding
 │   ├── TrafficSensors.js     readings derived from vehicle state
 │   └── TrafficSignal.js      safe signal state machine
 ├── controllers/
@@ -191,8 +218,8 @@ src/
 ├── scenarios/        scenarioDefinitions.js, ScenarioRunner.js
 ├── analytics/        MetricsCalculator.js, ComparisonEngine.js
 ├── hooks/            useSimulation.js
-├── utils/            constants.js, rng.js, geometry.js
-├── __tests__/        safety, adaptive, movement, engine tests
+├── utils/            constants.js, rng.js, geometry.js, turnCurve.js
+├── __tests__/        safety, adaptive, movement, engine, gridlock, weather tests
 ├── App.jsx
 └── main.jsx
 ```
@@ -204,11 +231,13 @@ src/
 | SimulationEngine | Runs the step loop, wires all modules, produces snapshots |
 | SimulationClock | Converts real frames into fixed simulation steps |
 | VehicleGenerator | Spawns vehicles per demand using the seeded RNG |
-| VehicleMovement | Moves vehicles: accelerate, follow, stop at red, cross, exit |
+| VehicleMovement | Moves vehicles: accelerate, follow, stop at red, cross, turn, exit |
+| IntersectionManager | Keeps conflicting roads out of the box; runs the all-way stop |
+| turns | Lane-based turns; left turns yield to oncoming traffic |
 | TrafficSensors | Computes per-approach count/queue/arrival/wait/occupancy |
 | TrafficSignal | Enforces green→yellow→all-red safety sequence |
 | FixedTimeController | Constant-duration cycle, demand-independent |
-| AdaptiveController | Green sizing from sensors + anti-starvation + hysteresis |
+| AdaptiveController | Green sizing from sensors, hotspot early release, weather timing, anti-starvation, hysteresis |
 | EmergencyPriorityController | Safe preemption for emergency approaches |
 | MetricsCalculator | Collects metrics from real simulated events |
 | ComparisonEngine | Improvement % (lower-is-better aware) |
@@ -233,7 +262,8 @@ flowchart LR
 ```mermaid
 flowchart TD
   A[Generate arrivals] --> B[Advance signal timers]
-  B --> C[Move vehicles under lights]
+  B --> C0[Plan box access]
+  C0 --> C[Move vehicles under lights]
   C --> D[Read virtual sensors]
   D --> E{Emergency active?}
   E -- yes --> F[Safe preempt]
@@ -278,7 +308,9 @@ waited too long.
 
 ## Simulation assumptions
 
-- Vehicles travel straight through; no turning movements or lane changes.
+- Vehicles continue to the edge of the world after the light. About 70% go
+  straight, 15% turn left (lane 0), and 15% turn right (lane 1). Left turns are
+  permissive (no protected arrow). No turn on red and no lane changes.
 - One isolated intersection; no network coordination.
 - Weather effects are simplified rules (speed, acceleration, stopping distance,
   yellow/all-red length), not a safety-validated model.
@@ -325,10 +357,18 @@ some scenarios and that is reported as measured.
 8. Waiting time is calculated correctly.
 9. Comparison runs use identical arrivals.
 10. Reset restores the initial state.
+11. Turns, left-turn yielding, and box access never let conflicting traffic
+    collide.
+12. No gridlock: in every mode and weather, no vehicle waits more than 30 s at
+    a green line.
+13. Weather timing, caution warnings, and the signal-failure all-way stop.
+14. 3D view: camera framing, signals, hotspots, vehicles, edge fade, and
+    performance budgets (property-based tests).
 
 ## Limitations
 
-- Canvas top-down rendering (not photoreal 3D).
-- Single intersection, straight-through movements only.
+- Single intersection, no network coordination.
+- Left turns share a lane with straight traffic and have no protected arrow,
+  so very heavy demand (rush hour in rain or fog) still builds queues.
 - Simplified weather and arrival models.
 ```

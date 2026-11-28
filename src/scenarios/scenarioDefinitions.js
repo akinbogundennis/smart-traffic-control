@@ -4,8 +4,6 @@
 // weather, seed, duration) so the fixed-time and adaptive controllers can be
 // run against IDENTICAL conditions and compared fairly.
 
-import { MODE } from '../utils/constants.js'
-
 export const SCENARIOS = [
   {
     id: 'normal',
@@ -81,7 +79,6 @@ export const SCENARIOS = [
   },
 ]
 
-export const MODES_TO_COMPARE = [MODE.FIXED, MODE.ADAPTIVE]
 
 export function getScenario(id) {
   return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0]
