@@ -1,61 +1,63 @@
-import { useEffect, useRef } from 'react'
-import { WORLD } from '../../utils/geometry.js'
-import { headingAngle, toXY } from '../../utils/geometry.js'
-import { drawScene, drawSignals, drawWeather } from './drawScene.js'
-import { drawSensors } from './drawHotspots.js'
-import { drawVehicle } from './drawVehicle.js'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import LegacyIntersectionCanvas from './LegacyIntersectionCanvas.jsx'
+import SceneErrorBoundary from './three/SceneErrorBoundary.jsx'
+import { detectWebGL } from './webgl.js'
 
-// The animated top-down intersection. Renders purely from the snapshot each
-// time it changes; the simulation itself runs in the engine via useSimulation.
+// The center intersection view.
+//
+// The public interface is unchanged: IntersectionCanvas({ snap, showSensors }).
+// It shows the realistic 3D scene when WebGL works, and the original 2D canvas
+// otherwise. The 3D code is lazily loaded, so `three` stays out of the
+// initial bundle. If the 3D scene fails (import error, render error, or a lost
+// WebGL context), the shell switches to 2D and retries 3D once.
+
+const IntersectionScene3D = lazy(() => import('./three/IntersectionScene3D.jsx'))
+
+export const RETRY_DELAY_MS = 2000
+const MAX_RETRIES = 1
 
 export default function IntersectionCanvas({ snap, showSensors }) {
-  const canvasRef = useRef(null)
-  const flashRef = useRef(0)
+  const [mode, setMode] = useState(() => (detectWebGL() ? '3d' : '2d'))
+  const [attempt, setAttempt] = useState(0)
+  const retries = useRef(0)
+  const timer = useRef(null)
 
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return // canvas not available (e.g. non-browser environment)
-    // Advance a small flash/weather phase for animated effects.
-    flashRef.current = (flashRef.current + 0.08) % 1000
+  const fail = useCallback(() => {
+    setMode('2d')
+    if (retries.current >= MAX_RETRIES) return
+    retries.current += 1
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      setAttempt((a) => a + 1)
+      setMode('3d')
+    }, RETRY_DELAY_MS)
+  }, [])
 
-    ctx.clearRect(0, 0, WORLD, WORLD)
-    drawScene(ctx)
-
-    if (snap) {
-      if (showSensors) drawSensors(ctx, snap.readings)
-
-      // Vehicles.
-      for (const v of snap.vehicles) {
-        const { x, y } = toXY(v.dir, v.along, v.lane)
-        drawVehicle(ctx, {
-          x,
-          y,
-          angle: headingAngle(v.dir),
-          length: v.length,
-          width: v.width,
-          color: v.color,
-          type: v.type,
-          emergency: v.emergency,
-          flashPhase: flashRef.current,
-        })
-      }
-
-      drawSignals(ctx, snap.lights)
-      drawWeather(ctx, snap.weatherKey, flashRef.current)
-    }
-  }, [snap, showSensors])
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   return (
-    <div className="relative w-full">
-      <canvas
-        ref={canvasRef}
-        width={WORLD}
-        height={WORLD}
-        className="w-full h-auto rounded-xl bg-[#17211b] border border-line"
-      />
+    <div
+      className="relative w-full aspect-square overflow-hidden rounded-xl border border-line bg-[#17211b]"
+      data-renderer={mode}
+    >
+      {mode === '3d' ? (
+        <SceneErrorBoundary key={attempt} onError={fail}>
+          <Suspense fallback={<Loading />}>
+            <IntersectionScene3D snap={snap} showSensors={showSensors} onContextLost={fail} />
+          </Suspense>
+        </SceneErrorBoundary>
+      ) : (
+        <LegacyIntersectionCanvas snap={snap} showSensors={showSensors} />
+      )}
       {snap && <Hud snap={snap} />}
+    </div>
+  )
+}
+
+function Loading() {
+  return (
+    <div className="absolute inset-0 flex items-center justify-center text-xs text-muted" data-testid="scene-loading">
+      Loading 3D intersection…
     </div>
   )
 }
