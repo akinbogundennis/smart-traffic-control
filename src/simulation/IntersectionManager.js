@@ -43,6 +43,16 @@ export const RIGHT_OF = { north: 'west', south: 'east', west: 'south', east: 'no
 
 const axisOf = (dir) => phaseOfDirection(dir)
 const otherAxis = (axis) => (axis === 'NS' ? 'EW' : 'NS')
+
+// The road a vehicle entered from. A turn changes a vehicle's direction to the
+// cross road while it is still inside the box, but it is still part of its
+// own road's traffic. Counting it as cross traffic made it block vehicles on
+// its own green (including opposing left turners waiting on it), which
+// gridlocked the intersection.
+export function entryAxis(v) {
+  const axis = axisOf(v.dir)
+  return v.turned ? otherAxis(axis) : axis
+}
 const bucket = (t) => Math.floor((t ?? Infinity) / INTERSECTION.arrivalBucket)
 
 // Arrival time used for right of way. Under normal signals it is when the
@@ -125,7 +135,7 @@ export function planIntersectionAccess(vehicles, lights, simTime = 0) {
       // Already through and driving away: not in the box and not waiting to enter.
       if (clearedIntersection(v.dir, v.along)) continue
       if (inBox(v.dir, v.along, v.length)) {
-        occupants[axisOf(v.dir)].push(v)
+        occupants[entryAxis(v)].push(v)
       } else {
         leaders.push(v)
         break

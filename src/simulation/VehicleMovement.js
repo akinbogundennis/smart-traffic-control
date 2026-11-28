@@ -37,6 +37,7 @@ import {
   WEATHER,
   INTERSECTION,
   ALL_WAY_STOP,
+  TURN,
 } from '../utils/constants.js'
 import {
   stopLineAlong,
@@ -47,9 +48,55 @@ import {
   gapToStopLine,
   gapToBox,
   inHotspot,
+  laneCenter,
 } from '../utils/geometry.js'
-import { planIntersectionAccess, isAllWayStop } from './IntersectionManager.js'
-import { turnHoldDistance, distanceToTurnPoint, turnAllowed, applyTurn } from './turns.js'
+import { TURN_RADIUS, curveEntryOffset } from '../utils/turnCurve.js'
+import { planIntersectionAccess } from './IntersectionManager.js'
+import {
+  turnHoldDistance,
+  distanceToTurnPoint,
+  turnAllowed,
+  applyTurn,
+  targetDirection,
+  canSneak,
+  commitLeftTurn,
+  yieldsToCommittedLeft,
+} from './turns.js'
+
+// For every vehicle within TURN_RADIUS of its turn corner, the space it still
+// occupies in its ENTRY lane, keyed by `${entryDir}:${lane}`. Positions are in
+// entry-lane progress units: `rear` is the back of the vehicle as drawn on its
+// curve, and `sourceProgress` is where it would be if it had gone straight,
+// so only vehicles behind it are constrained.
+function turningLaneBlocks(vehicles) {
+  const blocks = new Map()
+  for (const v of vehicles) {
+    if (v.emergency || v.status === VEHICLE_STATUS.EXITED || !v.turn || v.turn === TURN.STRAIGHT) continue
+    const R = TURN_RADIUS[v.turn]
+    let entryDir
+    let d
+    if (v.turned) {
+      entryDir = DIRS.find((x) => targetDirection(x, v.turn) === v.dir)
+      if (!entryDir) continue
+      d = progress(v.dir, v.along) - progress(v.dir, laneCenter(entryDir, v.lane))
+    } else {
+      entryDir = v.dir
+      d = -distanceToTurnPoint(v)
+    }
+    if (d < -R || d > R) continue
+    const cornerProgress = progress(entryDir, laneCenter(targetDirection(entryDir, v.turn), v.lane))
+    const key = `${entryDir}:${v.lane}`
+    if (!blocks.has(key)) blocks.set(key, [])
+    blocks.get(key).push({
+      source: v,
+      sourceProgress: cornerProgress + d,
+      rear: cornerProgress + curveEntryOffset(d, R) - v.length / 2 - v.width / 2,
+    })
+  }
+  return blocks
+}
+
+const DIRS = ['north', 'south', 'east', 'west']
 
 // Convert a forward distance back into an `along` delta for the direction.
 function applyForward(dir, along, forwardDelta) {
@@ -83,7 +130,6 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
 
   // Who may enter the box, and who must slow for an emergency vehicle.
   const plan = planIntersectionAccess(vehicles, lights, simTime)
-  const allWayStop = isAllWayStop(lights)
 
   // Group vehicles by (dir, lane) and sort by forward progress descending so
   // the leader (closest to the intersection) is first. Car-following then just
@@ -95,6 +141,10 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
     if (!lanes.has(key)) lanes.set(key, [])
     lanes.get(key).push(v)
   }
+
+  // Vehicles sweeping through a turn still partly block their entry lane, so
+  // followers keep behind where the turner is drawn on its curve.
+  const turnBlocks = turningLaneBlocks(vehicles)
 
   const exited = []
 
@@ -124,11 +174,19 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
         maxForward = Math.min(maxForward, Math.max(0, gap))
       }
 
+      // 1b) Stay behind a vehicle turning out of this lane.
+      for (const b of turnBlocks.get(`${v.dir}:${v.lane}`) ?? []) {
+        if (b.source === v || progress(v.dir, v.along) >= b.sourceProgress) continue
+        const gap = b.rear - progress(v.dir, v.along) - v.length / 2 - VEHICLE.minGap
+        maxForward = Math.min(maxForward, Math.max(0, gap))
+      }
+
       // 2) Respect the signal (regular vehicles only) if not yet committed.
       //    A flashing red works like a stop sign: stop at the line, then the
       //    access plan below decides when it is this vehicle's turn.
       const flashing = light === LIGHT.FLASH_RED
-      if (!v.emergency && !committed && light !== LIGHT.GREEN && !(flashing && v.stopDone)) {
+      if (canSneak(v, vehicles, lights)) v.sneaking = true
+      if (!v.emergency && !committed && light !== LIGHT.GREEN && !(flashing && v.stopDone) && !v.sneaking) {
         // Stop at the stop line (leave the front bumper just before it).
         const distLine = gapToStopLine(v.dir, v.along, v.length)
         // On yellow, if too close to stop safely, allow crossing (dilemma zone).
@@ -137,6 +195,14 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
         if (light === LIGHT.RED || flashing || canStop) {
           maxForward = Math.min(maxForward, Math.max(0, distLine))
         }
+      }
+
+      // 2b) Yield to an oncoming left turner already committed to its turn,
+      //     if there is still room to stop at the line.
+      if (!committed && yieldsToCommittedLeft(v, vehicles)) {
+        const distLine = gapToStopLine(v.dir, v.along, v.length)
+        const braking = ((v.speed * v.speed) / (2 * VEHICLE.decel)) * weather.stoppingFactor
+        if (distLine >= braking) maxForward = Math.min(maxForward, Math.max(0, distLine))
       }
 
       // 3) Respect the box access plan. Before the stop line, hold at the stop
@@ -151,7 +217,7 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
       // 4) Turns. Left turns wait behind the stop line while oncoming traffic
       //    has priority. Everyone stops on the corner, then swings onto the
       //    outbound lane once the gap is clear.
-      const holdTurn = turnHoldDistance(v, vehicles, allWayStop)
+      const holdTurn = turnHoldDistance(v, vehicles, lights)
       if (holdTurn != null) {
         maxForward = Math.min(maxForward, Math.max(0, holdTurn))
       }
@@ -175,7 +241,8 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
       const forward = Math.min(v.speed * dt, maxForward)
       v.along = applyForward(v.dir, v.along, forward)
       v.targetSpeed = desired
-      if (distanceToTurnPoint(v) <= 1 && turnAllowed(v, vehicles, allWayStop)) {
+      commitLeftTurn(v, vehicles, lights)
+      if (distanceToTurnPoint(v) <= 1 && turnAllowed(v, vehicles, lights)) {
         applyTurn(v)
       }
 

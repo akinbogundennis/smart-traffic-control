@@ -13,11 +13,11 @@
 
 import { HEADING, laneCenter, progress, toXY } from '../../utils/geometry.js'
 import { TURN } from '../../utils/constants.js'
+import { TURN_RADIUS } from '../../utils/turnCurve.js'
 import { distanceToTurnPoint, targetDirection } from '../../simulation/turns.js'
 
 // How far before and after the corner the curve starts and ends (world units).
-// Right turns hug the curb, so their curve is tighter.
-export const TURN_RADIUS = Object.freeze({ [TURN.LEFT]: 40, [TURN.RIGHT]: 22 })
+export { TURN_RADIUS }
 
 const DIRS = ['north', 'south', 'east', 'west']
 

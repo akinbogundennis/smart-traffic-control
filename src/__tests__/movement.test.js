@@ -5,7 +5,7 @@ import { stepMovement } from '../simulation/VehicleMovement.js'
 import { makeVehicle, createGenerator } from '../simulation/VehicleGenerator.js'
 import { createRng } from '../utils/rng.js'
 import { LIGHT, VEHICLE_STATUS, TURN } from '../utils/constants.js'
-import { spawnAlong, stopLineAlong, pastStopLine, clearedIntersection, offWorld } from '../utils/geometry.js'
+import { spawnAlong, stopLineAlong, pastStopLine, clearedIntersection, offWorld, laneCenter } from '../utils/geometry.js'
 
 function spawnCar(dir, overrides = {}) {
   const gen = createGenerator()
@@ -96,11 +96,18 @@ describe('turns', () => {
       along: stopLineAlong('south') + 20,
       speed: 0,
     })
-    for (let i = 0; i < 3 * 60; i++) {
+    // The turner crosses south lane 0 at the y of its exit lane.
+    const crossingY = laneCenter('west', 0)
+    let waited = false
+    for (let i = 0; i < 6 * 60; i++) {
       stepMovement([left, oncoming], { dt: 1 / 60, lights: GREEN, weatherKey: 'clear' })
+      const oncomingPassed = oncoming.along + oncoming.length / 2 < crossingY
+      // It never enters the intersection before the oncoming car is past.
+      if (!oncomingPassed) expect(pastStopLine('north', left.along)).toBe(false)
+      else waited = true
     }
-    expect(left.turned).toBe(false)
-    expect(pastStopLine('north', left.along)).toBe(false)
+    expect(waited).toBe(true)
+    expect(left.turned).toBe(true) // and then completes the turn
   })
 
   it('a right turn from the outer lane swings onto the cross road when it is clear', () => {
