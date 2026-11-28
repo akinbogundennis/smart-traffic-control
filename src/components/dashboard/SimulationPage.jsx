@@ -31,8 +31,9 @@ export default function SimulationPage() {
           onToggleSensors={setShowSensors}
         />
 
-        <div className="bg-panel border border-line rounded-xl p-4 flex items-center justify-center">
-          <div className="w-full max-w-[640px]">
+        <div className="bg-panel border border-line rounded-xl p-3 flex items-center justify-center">
+          {/* Fill the column, but keep the square within the window height. */}
+          <div className="w-full max-w-[calc(100vh-110px)] min-w-[320px]">
             <IntersectionCanvas snap={sim.snap} showSensors={showSensors} />
           </div>
         </div>

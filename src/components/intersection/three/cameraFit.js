@@ -19,7 +19,7 @@ export const CAMERA = Object.freeze({
 // the whole 700-unit world) frames the roads tightly; in the angled view the
 // approach roads still run out past the frame edges, where vehicles spawn
 // and leave.
-const HALF_EXTENT = C * 0.6
+const HALF_EXTENT = C * 0.5
 export const SCENE_BOUNDS = Object.freeze({
   min: Object.freeze([-HALF_EXTENT, 0, -HALF_EXTENT]),
   max: Object.freeze([HALF_EXTENT, 70, HALF_EXTENT]),
