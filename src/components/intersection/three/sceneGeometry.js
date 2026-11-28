@@ -295,12 +295,3 @@ export function sidewalkRects() {
   return { walks, curbs }
 }
 
-// Where context objects (trees, buildings) must never be placed.
-export function keepOutZones() {
-  const margin = HALF_ROAD + SIDEWALK_W + 6
-  return {
-    // Anything with |dx| or |dy| below this, measured from the centre, is road
-    // or sidewalk.
-    roadClearance: margin,
-  }
-}

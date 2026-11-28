@@ -200,9 +200,6 @@ export const VOLUME = {
 }
 export const VOLUME_KEYS = Object.keys(VOLUME)
 
-// Default per-direction demand weights (relative share of arrivals). Used when
-// volume is not "custom"; custom lets the operator set each direction.
-export const DEFAULT_DEMAND = { north: 1, south: 1, east: 1, west: 1 }
 
 // ---------------------------------------------------------------------------
 // Vehicle physics (world units = pixels; time = seconds)

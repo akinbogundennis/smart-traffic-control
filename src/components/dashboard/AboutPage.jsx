@@ -30,6 +30,8 @@ export default function AboutPage() {
               <li>Implement fixed-time and adaptive controllers sharing one safe signal model.</li>
               <li>Account for weather in both movement and signal timing.</li>
               <li>Provide emergency vehicle priority without conflicting greens.</li>
+              <li>Release a green early when a hotspot detects a waiting vehicle and the green road is empty.</li>
+              <li>Fall back to an all-way stop when the signal fails.</li>
               <li>Compare both controllers on identical, reproducible traffic.</li>
             </ul>
           </Section>
@@ -53,7 +55,7 @@ greenTime = clamp(
           <Section title="Simulation assumptions & limitations">
             <ul className="list-disc pl-5 space-y-1">
               <li>Timings are configurable simulation assumptions, not validated traffic-engineering standards.</li>
-              <li>Vehicles travel straight through; no turning movements or lane changes.</li>
+              <li>Lane 0 may turn left and lane 1 may turn right; left turns are permissive (no protected arrow). No lane changes.</li>
               <li>Weather effects are simplified rules, not a real safety model.</li>
               <li>A single isolated intersection is modeled (no network coordination).</li>
             </ul>

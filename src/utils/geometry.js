@@ -173,22 +173,6 @@ export function toXY(dir, along, laneIndex) {
   return { x: along, y: cross }
 }
 
-// Rotation angle (radians) for a sprite traveling in `dir`, where a sprite is
-// authored pointing up (toward -y).
-export function headingAngle(dir) {
-  switch (dir) {
-    case 'north':
-      return Math.PI // pointing down
-    case 'south':
-      return 0 // pointing up
-    case 'west':
-      return Math.PI / 2 // pointing right
-    case 'east':
-      return -Math.PI / 2 // pointing left
-    default:
-      return 0
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Direction-independent progress helpers

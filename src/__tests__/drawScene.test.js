@@ -226,7 +226,7 @@ describe('drawScene directional arrows', () => {
     expect(ctx.stateStack).toHaveLength(0)
   })
 
-  describe.each(CASES)('$approach approach, lane $lane', ({ approach, lane, turn, anchor, rotation }) => {
+  describe.each(CASES)('$approach approach, lane $lane', ({ approach, turn, anchor, rotation }) => {
     const ctx = renderScene()
     const matches = markingAt(extractSavedGroups(ctx.operations), anchor)
     const marking = matches[0]

@@ -17,7 +17,6 @@ import {
   VEHICLE_STATUS,
   WEATHER,
   EMERGENCY_LANE,
-  phaseOfDirection,
 } from '../utils/constants.js'
 import { createRng } from '../utils/rng.js'
 import { createClock, advance, resetClock } from './SimulationClock.js'

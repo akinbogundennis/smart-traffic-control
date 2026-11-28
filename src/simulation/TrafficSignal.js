@@ -48,13 +48,6 @@ export function requestPhaseChange(signal, nextPhaseKey, greenDuration, weather)
   return true
 }
 
-// Extend the current green (adaptive controllers call this to keep serving a
-// busy approach). No-op unless currently green.
-export function extendGreen(signal) {
-  // Green has no countdown of its own; the controller decides when to end it.
-  // This exists for clarity/logging symmetry.
-  return signal.stage === STAGE.GREEN
-}
 
 // Advance the signal by dt seconds. Returns an event string when a stage
 // boundary is crossed (for the event log), else null.
@@ -89,7 +82,3 @@ export function isInGreen(signal) {
   return signal.stage === STAGE.GREEN
 }
 
-// Is a transition currently in progress (yellow or all-red)?
-export function isTransitioning(signal) {
-  return signal.stage !== STAGE.GREEN
-}

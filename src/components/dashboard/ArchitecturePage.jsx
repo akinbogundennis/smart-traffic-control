@@ -46,22 +46,23 @@ function Diagram({ children }) {
   )
 }
 
-const COMPONENT_DIAGRAM = `┌───────────────────────── React UI (components/) ─────────────────────────┐
+const COMPONENT_DIAGRAM = `┌────────────────────────── React UI (components/) ──────────────────────────┐
 │  SimulationPage   AnalyticsPage   ScenarioPage   ArchitecturePage          │
 │      │                │                │                                   │
 │  ControlPanel   LiveMetrics/Charts   ComparisonView                        │
-└──────┼────────────────┼────────────────┼──────────────────────────────────┘
+│  IntersectionCanvas → 3D scene (three/) or 2D canvas fallback              │
+└──────┼────────────────┼────────────────┼───────────────────────────────────┘
        │ actions        │ snapshot       │ run headless
        ▼                ▲                ▼
-┌───────────────────────── useSimulation (hooks/) ─────────────────────────┐
-└──────┼───────────────────────────────────────────────────────────────────┘
+┌────────────────────────── useSimulation (hooks/) ──────────────────────────┐
+└──────┼─────────────────────────────────────────────────────────────────────┘
        ▼
-┌────────────────────── SimulationEngine (simulation/) ─────────────────────┐
+┌────────────────────── SimulationEngine (simulation/) ──────────────────────┐
 │  SimulationClock · VehicleGenerator · VehicleMovement · TrafficSensors     │
-│  TrafficSignal                                                             │
+│  TrafficSignal · IntersectionManager · turns                               │
 │          │                                                                 │
 │          ▼                                                                 │
-│  controllers/  FixedTimeController · AdaptiveController · Emergency…        │
+│  controllers/  FixedTimeController · AdaptiveController · Emergency…       │
 │  analytics/    MetricsCalculator · ComparisonEngine                        │
 └────────────────────────────────────────────────────────────────────────────┘`
 
@@ -76,12 +77,13 @@ const DATA_FLOW = `VehicleGenerator ─▶ Vehicles ─▶ VehicleMovement ─�
 
 const SIM_WORKFLOW = `1. Generate arrivals (seeded RNG)
 2. Advance signal timers (yellow / all-red)
-3. Move vehicles under current lights
-4. Read virtual sensors from vehicle state
-5. Emergency priority? → safe preempt
+3. Plan box access (no conflicting roads inside)
+4. Move vehicles under current lights and turns
+5. Read virtual sensors from vehicle state
+6. Emergency priority? → safe preempt
    else fixed / adaptive decision
-6. Record metrics + events
-7. Remove exited vehicles`
+7. Record metrics + events
+8. Remove exited vehicles`
 
 const CONTROLLER_WORKFLOW = `in GREEN?
   ├─ no  → wait (signal handles
