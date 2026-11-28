@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { WORLD } from '../../utils/geometry.js'
-import { headingAngle, toXY } from '../../utils/geometry.js'
+import { canvasAngle, renderPose } from './turnPath.js'
 import { drawScene, drawSignals, drawWeather } from './drawScene.js'
 import { drawSensors } from './drawHotspots.js'
 import { drawVehicle } from './drawVehicle.js'
@@ -29,11 +29,11 @@ export default function LegacyIntersectionCanvas({ snap, showSensors }) {
       if (showSensors) drawSensors(ctx, snap.readings)
 
       for (const v of snap.vehicles) {
-        const { x, y } = toXY(v.dir, v.along, v.lane)
+        const { x, y, heading } = renderPose(v)
         drawVehicle(ctx, {
           x,
           y,
-          angle: headingAngle(v.dir),
+          angle: canvasAngle(heading),
           length: v.length,
           width: v.width,
           color: v.color,

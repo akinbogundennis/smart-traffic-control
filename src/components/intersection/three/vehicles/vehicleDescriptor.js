@@ -4,9 +4,10 @@
 // `toXY` so 3D vehicles sit exactly where the simulation puts them, including
 // after turns (a turn changes `dir`, and `toXY` follows it).
 
-import { toXY, HEADING } from '../../../../utils/geometry.js'
+import { HEADING } from '../../../../utils/geometry.js'
 import { VEHICLE_TYPE } from '../../../../utils/constants.js'
 import { yawForTravelVector } from '../sceneGeometry.js'
+import { renderPose } from '../../turnPath.js'
 
 const TYPES = new Set([VEHICLE_TYPE.CAR, VEHICLE_TYPE.TRUCK, VEHICLE_TYPE.BUS, VEHICLE_TYPE.EMERGENCY])
 
@@ -18,7 +19,8 @@ export function vehicleDescriptor(v) {
   if (![v.along, v.lane, v.length, v.width].every(isFiniteNumber)) return null
   if (v.length <= 0 || v.width <= 0) return null
 
-  const { x, y } = toXY(v.dir, v.along, v.lane)
+  // Straight-line position, or a point on the smoothed curve near a turn.
+  const { x, y, heading } = renderPose(v)
   if (!isFiniteNumber(x) || !isFiniteNumber(y)) return null
 
   let type = v.emergency ? VEHICLE_TYPE.EMERGENCY : v.type
@@ -38,7 +40,7 @@ export function vehicleDescriptor(v) {
     speed: isFiniteNumber(v.speed) ? v.speed : 0,
     x,
     y,
-    yaw: yawForTravelVector(HEADING[v.dir]),
+    yaw: yawForTravelVector(heading),
   }
 }
 
