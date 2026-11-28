@@ -12,6 +12,7 @@ import {
   laneCenter,
 } from '../../utils/geometry.js'
 import { LANES_PER_APPROACH, LIGHT } from '../../utils/constants.js'
+import { flashOn, warningSignPositions } from './warningSigns.js'
 
 const COL = {
   ground: '#17211b',
@@ -204,7 +205,9 @@ function combinedArrow(ctx, x, y, dir, turnDirection) {
 }
 
 // Signal heads for each approach, placed just outside the far corner of the box.
-export function drawSignals(ctx, lights) {
+// `timeMs` drives the flashing red used when the signal has failed.
+export function drawSignals(ctx, lights, timeMs = 0) {
+  const blink = flashOn(timeMs)
   const off = HALF_ROAD + 22
   const positions = {
     north: { x: C - HALF_ROAD - 14, y: C - off, label: 'N' },
@@ -213,11 +216,11 @@ export function drawSignals(ctx, lights) {
     west: { x: C - off, y: C + HALF_ROAD + 14, label: 'W' },
   }
   for (const dir of Object.keys(positions)) {
-    drawSignalHead(ctx, positions[dir], lights[dir])
+    drawSignalHead(ctx, positions[dir], lights[dir], blink)
   }
 }
 
-function drawSignalHead(ctx, p, state) {
+function drawSignalHead(ctx, p, state, blink) {
   const r = 7
   const gap = 2
   // Housing (vertical 3-lamp head).
@@ -226,7 +229,7 @@ function drawSignalHead(ctx, p, state) {
   ctx.fill()
 
   const lamps = [
-    { c: '#ff4d4d', on: state === LIGHT.RED },
+    { c: '#ff4d4d', on: state === LIGHT.RED || (state === LIGHT.FLASH_RED && blink) },
     { c: '#ffd23f', on: state === LIGHT.YELLOW },
     { c: '#3ddc84', on: state === LIGHT.GREEN },
   ]
@@ -251,6 +254,48 @@ function drawSignalHead(ctx, p, state) {
   ctx.textAlign = 'center'
   ctx.fillText(p.label, p.x, p.y - (r * 3 + gap * 2 + 6) / 2 - 4)
   ctx.textAlign = 'start'
+}
+
+// Amber "proceed with caution" signs on every approach in rain or fog.
+export function drawWarningSigns(ctx, advisory, timeMs = 0) {
+  if (!advisory) return
+  const blink = flashOn(timeMs)
+  ctx.save()
+  for (const p of warningSignPositions()) {
+    // Diamond sign face.
+    const s = 11
+    ctx.beginPath()
+    ctx.moveTo(p.x, p.y - s)
+    ctx.lineTo(p.x + s, p.y)
+    ctx.lineTo(p.x, p.y + s)
+    ctx.lineTo(p.x - s, p.y)
+    ctx.closePath()
+    ctx.fillStyle = '#f2b51d'
+    ctx.fill()
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = '#151515'
+    ctx.stroke()
+    ctx.fillStyle = '#151515'
+    ctx.font = 'bold 12px system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('!', p.x, p.y + 1)
+    // Two beacons that flash alternately.
+    for (const [dx, lit] of [[-7, blink], [7, !blink]]) {
+      ctx.beginPath()
+      ctx.arc(p.x + dx, p.y - s - 4, 2.6, 0, Math.PI * 2)
+      ctx.fillStyle = lit ? '#ffcf3a' : '#4a3a12'
+      if (lit) {
+        ctx.shadowColor = '#ffcf3a'
+        ctx.shadowBlur = 8
+      }
+      ctx.fill()
+      ctx.shadowBlur = 0
+    }
+  }
+  ctx.textAlign = 'start'
+  ctx.textBaseline = 'alphabetic'
+  ctx.restore()
 }
 
 // Weather overlay (rain streaks / fog haze). `phase` animates it.

@@ -74,14 +74,34 @@ function Hud({ snap }) {
         : 'text-signal-red'
 
   return (
-    <div className="absolute top-3 left-3 flex flex-col gap-2 pointer-events-none">
-      <div className="bg-black/55 backdrop-blur rounded-lg px-3 py-2 text-xs">
-        <div className="text-muted">Active phase</div>
-        <div className="font-semibold">{phaseLabel}</div>
-        <div className={`font-mono ${stageColor}`}>
-          {stageLabel} · {snap.timeToTransition.toFixed(1)}s
+    <div className="absolute top-3 left-3 right-3 flex flex-col items-start gap-2 pointer-events-none">
+      {snap.signalFailure ? (
+        <div className="bg-black/55 backdrop-blur rounded-lg px-3 py-2 text-xs" data-testid="hud-failure">
+          <div className="text-muted">Signal failure</div>
+          <div className="font-semibold">All-way stop</div>
+          <div className="font-mono text-signal-red animate-pulse">FLASHING RED</div>
         </div>
-      </div>
+      ) : (
+        <div className="bg-black/55 backdrop-blur rounded-lg px-3 py-2 text-xs">
+          <div className="text-muted">Active phase</div>
+          <div className="font-semibold">{phaseLabel}</div>
+          <div className={`font-mono ${stageColor}`}>
+            {stageLabel} · {snap.timeToTransition.toFixed(1)}s
+          </div>
+        </div>
+      )}
+      {snap.advisory && (
+        <div
+          className="bg-[#2a2208]/85 border border-signal-yellow/70 rounded-lg px-3 py-2 text-xs max-w-[260px]"
+          data-testid="hud-advisory"
+          role="status"
+        >
+          <div className="font-semibold text-signal-yellow flex items-center gap-1.5">
+            <span className="animate-pulse">⚠</span> {snap.advisory.title}
+          </div>
+          <div className="text-ink/90 mt-0.5">{snap.advisory.message}</div>
+        </div>
+      )}
       {snap.emergency && (
         <div className="bg-danger/85 rounded-lg px-3 py-2 text-xs font-semibold animate-pulse">
           EMERGENCY · {snap.emergency.dir.toUpperCase()}

@@ -13,8 +13,10 @@
 //  5. Min/max green enforced via clamp.
 //  6. No conflicting greens (guaranteed by the shared phase model).
 //  7. Safe yellow + all-red transitions (handled by TrafficSignal).
-//  8. Weather: adverse weather lengthens green slightly (slower discharge) and
-//             lengthens yellow/all-red (via weather presets in the signal).
+//  8. Weather: rain and fog scale green time up (slower discharge), add to
+//             every minimum green, and require the opposing road to be empty
+//             over a longer distance before an early hotspot release. Yellow
+//             and all-red are lengthened by the signal's weather presets.
 //  9. Emergency priority handled by EmergencyPriorityController, layered on top.
 // 10. Hotspot early release: a vehicle stopped in a red approach's hotspot, with
 //     the green approach empty, ends the green early (see hotspotRelease).
@@ -28,6 +30,7 @@ import {
   ADAPTIVE,
   HOTSPOT,
   PHASES,
+  WEATHER,
   opposingPhase,
 } from '../utils/constants.js'
 import { isInGreen, requestPhaseChange } from '../simulation/TrafficSignal.js'
@@ -47,20 +50,29 @@ export function createAdaptiveController() {
 }
 
 // Compute the green time a phase deserves from its queue + average wait.
-export function computeGreen(readings, phaseKey) {
+// In adverse weather, queues discharge more slowly, so the green is scaled up
+// and the minimum is raised.
+export function computeGreen(readings, phaseKey, weather = WEATHER.clear) {
   const dirs = PHASES[phaseKey]
   const q = phaseQueue(readings, dirs)
   const wait = phaseAvgWait(readings, dirs)
-  const green = ADAPTIVE.baseGreen + ADAPTIVE.queueWeight * q + ADAPTIVE.waitWeight * wait
-  return clamp(green, TIMING.minGreen, TIMING.maxGreen)
+  const green = (ADAPTIVE.baseGreen + ADAPTIVE.queueWeight * q + ADAPTIVE.waitWeight * wait) * (weather.greenFactor ?? 1)
+  return clamp(green, minGreenFor(weather), TIMING.maxGreen)
+}
+
+export function minGreenFor(weather = WEATHER.clear) {
+  return TIMING.minGreen + (weather.minGreenExtra ?? 0)
 }
 
 // How far out the active approach must be empty before we cut its green for a
 // waiting vehicle. The longer that vehicle has sat stopped in the hotspot, the
 // smaller this range, so a long wait buys an earlier release.
-export function clearRangeFor(dwell) {
+// In rain or fog, vehicles are slower and need longer to stop, so the range is
+// scaled up by the weather's clearRangeFactor.
+export function clearRangeFor(dwell, weather = WEATHER.clear) {
   const extra = Math.max(0, dwell - HOTSPOT.minDwell)
-  return Math.max(HOTSPOT.clearRangeMin, HOTSPOT.clearRangeBase - HOTSPOT.clearRangeShrink * extra)
+  const range = Math.max(HOTSPOT.clearRangeMin, HOTSPOT.clearRangeBase - HOTSPOT.clearRangeShrink * extra)
+  return range * (weather.clearRangeFactor ?? 1)
 }
 
 // Hotspot early release (gap-out).
@@ -75,8 +87,8 @@ export function clearRangeFor(dwell) {
 //   3. no vehicle on the active road is within clearRangeFor(dwell) of its stop
 //      line (so nothing is cut off, and the range shrinks as dwell grows).
 // The yellow and all-red intervals still run, so the switch stays safe.
-export function hotspotRelease(readings, activePhase, waitingPhase, greenElapsed) {
-  if (greenElapsed < HOTSPOT.gapOutMinGreen) return null
+export function hotspotRelease(readings, activePhase, waitingPhase, greenElapsed, weather = WEATHER.clear) {
+  if (greenElapsed < HOTSPOT.gapOutMinGreen + (weather.minGreenExtra ?? 0)) return null
 
   let dwell = 0
   let dir = null
@@ -89,7 +101,7 @@ export function hotspotRelease(readings, activePhase, waitingPhase, greenElapsed
   }
   if (!dir || dwell < HOTSPOT.minDwell) return null
 
-  const range = clearRangeFor(dwell)
+  const range = clearRangeFor(dwell, weather)
   const activeClear = PHASES[activePhase].every((d) => (readings[d].nearestGap ?? Infinity) > range)
   if (!activeClear) return null
 
@@ -117,25 +129,25 @@ export function adaptiveDecide(ctrl, signal, { readings, weather }) {
   const waitingQ = phaseQueue(readings, waitingDirs)
 
   // Target green for the active phase, recomputed as conditions evolve.
-  const targetGreen = computeGreen(readings, active)
+  const targetGreen = computeGreen(readings, active, weather)
   ctrl.currentGreenDuration = targetGreen
 
-  const minElapsed = signal.greenElapsed >= TIMING.minGreen
+  const minElapsed = signal.greenElapsed >= minGreenFor(weather)
 
   // Rule 4: starvation guard - force a switch if the waiting phase has waited
   // too long, as long as the minimum green has elapsed.
   const starved = ctrl.redWait[waiting] >= TIMING.maxWaitThreshold
   if (starved && minElapsed) {
-    const nextGreen = computeGreen(readings, waiting)
+    const nextGreen = computeGreen(readings, waiting, weather)
     requestPhaseChange(signal, waiting, nextGreen, weather)
     return { type: 'phaseChange', phase: waiting, reason: 'anti-starvation', duration: nextGreen }
   }
 
   // Hotspot early release: a vehicle has been sitting at the stop line and the
   // green side has nothing coming, so don't make it wait out the timer.
-  const release = hotspotRelease(readings, active, waiting, signal.greenElapsed)
+  const release = hotspotRelease(readings, active, waiting, signal.greenElapsed, weather)
   if (release) {
-    const nextGreen = computeGreen(readings, waiting)
+    const nextGreen = computeGreen(readings, waiting, weather)
     const savedGreen = Math.max(0, targetGreen - signal.greenElapsed)
     requestPhaseChange(signal, waiting, nextGreen, weather)
     return {
@@ -150,21 +162,21 @@ export function adaptiveDecide(ctrl, signal, { readings, weather }) {
   // If nobody is waiting on the active phase but the other side has demand,
   // switch early (rule 1: don't waste green on an empty approach).
   if (activeQ === 0 && waitingQ > 0 && minElapsed) {
-    const nextGreen = computeGreen(readings, waiting)
+    const nextGreen = computeGreen(readings, waiting, weather)
     requestPhaseChange(signal, waiting, nextGreen, weather)
     return { type: 'phaseChange', phase: waiting, reason: 'active approach clear', duration: nextGreen }
   }
 
   // Hysteresis switch: opposing demand clearly exceeds active demand.
   if (minElapsed && waitingQ - activeQ >= ADAPTIVE.switchMargin && waitingQ > 0) {
-    const nextGreen = computeGreen(readings, waiting)
+    const nextGreen = computeGreen(readings, waiting, weather)
     requestPhaseChange(signal, waiting, nextGreen, weather)
     return { type: 'phaseChange', phase: waiting, reason: 'opposing demand higher', duration: nextGreen }
   }
 
   // Otherwise, end the green once it has served its computed duration.
   if (signal.greenElapsed >= targetGreen) {
-    const nextGreen = computeGreen(readings, waiting)
+    const nextGreen = computeGreen(readings, waiting, weather)
     requestPhaseChange(signal, waiting, nextGreen, weather)
     return { type: 'phaseChange', phase: waiting, reason: 'green time served', duration: nextGreen }
   }

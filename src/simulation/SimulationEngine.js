@@ -12,6 +12,7 @@
 
 import {
   DIRECTIONS,
+  LIGHT,
   MODE,
   VEHICLE_STATUS,
   WEATHER,
@@ -55,16 +56,18 @@ import { FIXED_DT } from '../utils/constants.js'
 // config:
 //   mode: MODE.FIXED | MODE.ADAPTIVE
 //   weatherKey, volumeKey, totalRate (vehicles/sec), demand {dir: weight}
+//   signalFailure: true to run the intersection as an all-way stop
 //   seed
 export function createEngine(config) {
   const seed = config.seed ?? 'default'
-  return {
+  const engine = {
     config: {
       mode: config.mode ?? MODE.ADAPTIVE,
       weatherKey: config.weatherKey ?? 'clear',
       volumeKey: config.volumeKey ?? 'normal',
       totalRate: config.totalRate ?? 0.5,
       demand: { ...(config.demand ?? { north: 1, south: 1, east: 1, west: 1 }) },
+      signalFailure: !!config.signalFailure,
       seed,
     },
     rng: createRng(seed),
@@ -81,6 +84,39 @@ export function createEngine(config) {
     lights: lightMap(createSignal('NS')),
     lastReadings: null,
   }
+  if (engine.config.signalFailure) engine.lights = allFlashingRed()
+  announceWeather(engine, engine.config.weatherKey)
+  if (engine.config.signalFailure) announceFailure(engine, true)
+  return engine
+}
+
+const allFlashingRed = () => ({
+  north: LIGHT.FLASH_RED,
+  south: LIGHT.FLASH_RED,
+  east: LIGHT.FLASH_RED,
+  west: LIGHT.FLASH_RED,
+})
+
+// The "proceed with caution" warning shown to drivers in rain or fog.
+export function weatherAdvisory(weatherKey) {
+  return WEATHER[weatherKey]?.advisory ?? null
+}
+
+function announceWeather(engine, weatherKey) {
+  const advisory = weatherAdvisory(weatherKey)
+  if (advisory) {
+    logEvent(engine, `Adverse weather warning activated: ${advisory.title}. ${advisory.message}`, 'warning')
+  }
+}
+
+function announceFailure(engine, failed) {
+  logEvent(
+    engine,
+    failed
+      ? 'Signal failure: all lights flashing red. Intersection running as an all-way stop.'
+      : 'Signal restored: normal signal control resumed.',
+    'warning',
+  )
 }
 
 function logEvent(engine, text, kind = 'info') {
@@ -91,8 +127,26 @@ function logEvent(engine, text, kind = 'info') {
 // Update live configuration mid-run (operator changes). Changing weather/volume
 // affects the simulation immediately (prompt: controls must affect logic).
 export function updateConfig(engine, patch) {
+  const before = { ...engine.config }
   Object.assign(engine.config, patch)
   if (patch.demand) engine.config.demand = { ...patch.demand }
+
+  if ('weatherKey' in patch && patch.weatherKey !== before.weatherKey) {
+    if (weatherAdvisory(patch.weatherKey)) announceWeather(engine, patch.weatherKey)
+    else if (weatherAdvisory(before.weatherKey)) logEvent(engine, 'Weather cleared: caution warning deactivated', 'info')
+  }
+  if ('signalFailure' in patch && !!patch.signalFailure !== !!before.signalFailure) {
+    engine.config.signalFailure = !!patch.signalFailure
+    if (!engine.config.signalFailure) {
+      // Stop-sign state no longer applies once the signal is back.
+      for (const v of engine.vehicles) {
+        v.stopDone = false
+        v.stopArrival = null
+        v.stopTimer = 0
+      }
+    }
+    announceFailure(engine, engine.config.signalFailure)
+  }
 }
 
 // Inject an emergency vehicle from `dir`. Spawns a visible emergency vehicle
@@ -142,8 +196,9 @@ function stepOnce(engine) {
     )
   }
 
-  // 3) Move vehicles under the current lights.
-  engine.lights = lightMap(engine.signal)
+  // 3) Move vehicles under the current lights. A failed signal flashes red on
+  //    every approach, so vehicles treat the intersection as an all-way stop.
+  engine.lights = config.signalFailure ? allFlashingRed() : lightMap(engine.signal)
   const { exited } = stepMovement(engine.vehicles, {
     dt,
     lights: engine.lights,
@@ -168,10 +223,14 @@ function stepOnce(engine) {
   engine.lastReadings = readings
 
   // 5) Controller decisions. Emergency priority takes precedence when active.
-  const emResult = emergencyDecide(engine.emergency, engine.signal, {
-    simTime: engine.clock.simTime,
-    weather,
-  })
+  //    With the signal failed there is nothing to control: vehicles follow
+  //    all-way stop rules, and emergency vehicles still have right of way.
+  const emResult = config.signalFailure
+    ? { preempt: true, event: null }
+    : emergencyDecide(engine.emergency, engine.signal, {
+        simTime: engine.clock.simTime,
+        weather,
+      })
   if (emResult.event) {
     if (emResult.event.type === 'emergencyPreempt') {
       logEvent(engine, `Priority preemption requested for ${emResult.event.dir.toUpperCase()}`, 'emergency')
@@ -284,6 +343,8 @@ export function snapshot(engine) {
       speed: v.speed,
     })),
     readings: engine.lastReadings,
+    signalFailure: !!engine.config.signalFailure,
+    advisory: weatherAdvisory(engine.config.weatherKey),
     emergency: em ? { dir: em.dir, phase: em.phase, granted: em.grantedAt != null } : null,
     metrics: summarize(engine.metrics),
     history: engine.metrics.history,

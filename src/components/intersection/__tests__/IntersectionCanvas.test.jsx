@@ -137,6 +137,19 @@ describe('IntersectionCanvas shell', () => {
     expect(container.textContent).toContain('YELLOW')
   })
 
+  it('shows the caution banner in adverse weather and the all-way stop label on signal failure', async () => {
+    const advisory = { title: 'CAUTION · FOG', message: 'Low visibility. Slow down and proceed with caution.', sign: 'LOW VISIBILITY' }
+    await render(<IntersectionCanvas snap={snap({ advisory })} showSensors />)
+    expect(q('hud-advisory').textContent).toContain('CAUTION · FOG')
+    expect(q('hud-advisory').textContent).toContain('proceed with caution')
+    await render(<IntersectionCanvas snap={snap()} showSensors />)
+    expect(q('hud-advisory')).toBeNull()
+
+    await render(<IntersectionCanvas snap={snap({ signalFailure: true })} showSensors />)
+    expect(q('hud-failure').textContent).toContain('All-way stop')
+    expect(container.textContent).not.toContain('Active phase')
+  })
+
   it('shows the emergency banner and renders nothing extra for a null snapshot', async () => {
     await render(<IntersectionCanvas snap={snap({ emergency: { dir: 'east', granted: true } })} showSensors />)
     expect(container.textContent).toContain('EMERGENCY · EAST')

@@ -3,7 +3,8 @@
 // Each approach gets one far-side assembly, as is common in the US: a pole on
 // the far corner to the driver's right, and a mast arm reaching over the
 // inbound lanes with one three-lens head centred over each lane. Every head
-// on an approach shows exactly that approach's light from the snapshot.
+// on an approach shows exactly that approach's light from the snapshot. When
+// the signal has failed, every head flashes its red lens.
 // There is no per-lane state, no turn-arrow head, and no timing here.
 
 import { C, HALF_ROAD, laneCenter } from '../../../../utils/geometry.js'
@@ -21,7 +22,7 @@ export const SIGNAL = Object.freeze({
 })
 
 export const LENS_ORDER = [LIGHT.RED, LIGHT.YELLOW, LIGHT.GREEN]
-const VALID = new Set(LENS_ORDER)
+const VALID = new Set([...LENS_ORDER, LIGHT.FLASH_RED])
 
 function polePosition(dir) {
   const f = travelVector(dir)
@@ -42,7 +43,9 @@ export function resolveLight(value, warn = () => {}) {
   return LIGHT.RED
 }
 
-export function signalDescriptors(lights = {}, warn = () => {}) {
+// `flashOn` is the current half of the flash cycle, used only when a light is
+// flashing red (signal failure).
+export function signalDescriptors(lights = {}, warn = () => {}, flashOn = true) {
   return APPROACHES.map((dir) => {
     const f = travelVector(dir)
     const state = resolveLight(lights[dir], (v) => warn(dir, v))
@@ -55,7 +58,10 @@ export function signalDescriptors(lights = {}, warn = () => {}) {
         lane,
         x: vertical ? cross : pole.x,
         y: vertical ? pole.y : cross,
-        lenses: LENS_ORDER.map((color) => ({ color, on: color === state })),
+        lenses: LENS_ORDER.map((color) => ({
+          color,
+          on: state === LIGHT.FLASH_RED ? color === LIGHT.RED && flashOn : color === state,
+        })),
       })
     }
     // The arm runs from the pole to just past the lane nearest the centre.

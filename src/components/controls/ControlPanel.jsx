@@ -137,6 +137,21 @@ export default function ControlPanel({
           <p className="hint">Same seed + inputs = reproducible run.</p>
         </Field>
 
+        {/* Signal failure */}
+        <div>
+          <label className="flex items-center justify-between text-sm">
+            <span className="text-muted">Simulate signal failure</span>
+            <input
+              type="checkbox"
+              checked={!!config.signalFailure}
+              onChange={(e) => onChange({ signalFailure: e.target.checked })}
+              className="accent-accent w-4 h-4"
+              data-testid="signal-failure-toggle"
+            />
+          </label>
+          <p className="hint">All lights flash red; vehicles take turns as an all-way stop.</p>
+        </div>
+
         {/* Sensor viz */}
         <label className="flex items-center justify-between text-sm">
           <span className="text-muted">Live sensor visualization</span>

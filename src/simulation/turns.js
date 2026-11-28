@@ -21,6 +21,7 @@ import {
   progress,
   gapToStopLine,
   clearedIntersection,
+  pastStopLine,
 } from "../utils/geometry.js"
 
 const RIGHT = { north: "east", south: "west", west: "north", east: "south" }
@@ -47,15 +48,27 @@ function needsTurn(v) {
   return !v.emergency && !v.turned && v.turn && v.turn !== TURN.STRAIGHT
 }
 
-function blocksLeftTurn(turner, other) {
+// At an all-way stop, oncoming traffic only has priority if it is already
+// moving through (past its stop line) or stopped at the line before us.
+// Otherwise a left turner would wait behind every new oncoming arrival.
+function blocksLeftTurnAllWay(turner, other) {
+  if (pastStopLine(other.dir, other.along)) return true
+  if (!other.stopDone) return false
+  const mine = turner.stopArrival ?? Infinity
+  const theirs = other.stopArrival ?? Infinity
+  return theirs < mine || (theirs === mine && other.id < turner.id)
+}
+
+function blocksLeftTurn(turner, other, allWayStop) {
   if (other === turner || other.status === VEHICLE_STATUS.EXITED) return false
   if (other.dir !== ONCOMING[turner.dir]) return false
   if (clearedIntersection(other.dir, other.along)) return false
-  if (gapToStopLine(other.dir, other.along, other.length) >= LEFT_YIELD_RANGE) return false
-  // An opposing left turn that has already left the oncoming lane is clear.
-  // One that has not turned yet is still crossing, so it has priority unless
-  // it arrived second (otherwise the two left turns wait on each other).
   if (other.turn === TURN.LEFT && other.turned) return false
+  if (allWayStop) return blocksLeftTurnAllWay(turner, other)
+  if (gapToStopLine(other.dir, other.along, other.length) >= LEFT_YIELD_RANGE) return false
+  // An opposing left turn that has already left the oncoming lane is clear
+  // (checked above). One that has not turned yet is still crossing, so it has
+  // priority unless it arrived second (otherwise the two wait on each other).
   if (other.turn === TURN.LEFT) {
     const mine = turner.arrivalTime ?? Infinity
     const theirs = other.arrivalTime ?? Infinity
@@ -79,16 +92,16 @@ function outboundGapClear(v, vehicles) {
   return true
 }
 
-export function turnAllowed(v, vehicles) {
+export function turnAllowed(v, vehicles, allWayStop = false) {
   if (!needsTurn(v)) return false
-  if (v.turn === TURN.LEFT && vehicles.some((o) => blocksLeftTurn(v, o))) return false
+  if (v.turn === TURN.LEFT && vehicles.some((o) => blocksLeftTurn(v, o, allWayStop))) return false
   return outboundGapClear(v, vehicles)
 }
 
-export function turnHoldDistance(v, vehicles) {
+export function turnHoldDistance(v, vehicles, allWayStop = false) {
   if (!needsTurn(v)) return null
   const toCorner = distanceToTurnPoint(v)
-  if (v.turn === TURN.LEFT && !turnAllowed(v, vehicles)) {
+  if (v.turn === TURN.LEFT && !turnAllowed(v, vehicles, allWayStop)) {
     return gapToStopLine(v.dir, v.along, v.length)
   }
   return toCorner

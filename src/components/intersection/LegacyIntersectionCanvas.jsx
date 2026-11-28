@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { WORLD } from '../../utils/geometry.js'
 import { canvasAngle, renderPose } from './turnPath.js'
-import { drawScene, drawSignals, drawWeather } from './drawScene.js'
+import { drawScene, drawSignals, drawWarningSigns, drawWeather } from './drawScene.js'
 import { drawSensors } from './drawHotspots.js'
 import { drawVehicle } from './drawVehicle.js'
 
@@ -43,7 +43,9 @@ export default function LegacyIntersectionCanvas({ snap, showSensors }) {
         })
       }
 
-      drawSignals(ctx, snap.lights)
+      const now = performance.now()
+      drawSignals(ctx, snap.lights, now)
+      drawWarningSigns(ctx, snap.advisory, now)
       drawWeather(ctx, snap.weatherKey, flashRef.current)
     }
   }, [snap, showSensors])

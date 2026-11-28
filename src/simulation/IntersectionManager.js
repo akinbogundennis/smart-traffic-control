@@ -19,6 +19,10 @@
 //   4. On a tie, yield to the vehicle on your right (drive-on-the-right).
 //   5. Remaining ties go to the lower vehicle id.
 //
+// If the signal has failed (all lights flashing red), the same rules run the
+// intersection as an all-way stop: each vehicle must stop at the line first,
+// and "arrived first" means "stopped at the line first".
+//
 // Contention is settled between roads, not between individual cars: the best
 // candidate on each road is compared, and the winning road's candidates go
 // while the other road's wait. This cannot deadlock, which a per-car "yield to
@@ -41,20 +45,26 @@ const axisOf = (dir) => phaseOfDirection(dir)
 const otherAxis = (axis) => (axis === 'NS' ? 'EW' : 'NS')
 const bucket = (t) => Math.floor((t ?? Infinity) / INTERSECTION.arrivalBucket)
 
+// Arrival time used for right of way. Under normal signals it is when the
+// vehicle reached the hotspot. At an all-way stop it is when the vehicle came
+// to a full stop at the line, which is what the rules of the road go by.
+const hotspotTime = (v) => v.arrivalTime
+const stopLineTime = (v) => v.stopArrival ?? v.arrivalTime
+
 // Total order used to pick each road's best candidate.
-function rank(a, b) {
+function rank(a, b, timeOf = hotspotTime) {
   if (a.emergency !== b.emergency) return a.emergency ? -1 : 1
-  const ba = bucket(a.arrivalTime)
-  const bb = bucket(b.arrivalTime)
+  const ba = bucket(timeOf(a))
+  const bb = bucket(timeOf(b))
   if (ba !== bb) return ba - bb
   return a.id - b.id
 }
 
 // Does `a` have the right of way over `b`? (a and b are on conflicting roads.)
-export function beats(a, b) {
+export function beats(a, b, timeOf = hotspotTime) {
   if (a.emergency !== b.emergency) return a.emergency
-  const ba = bucket(a.arrivalTime)
-  const bb = bucket(b.arrivalTime)
+  const ba = bucket(timeOf(a))
+  const bb = bucket(timeOf(b))
   if (ba !== bb) return ba < bb
   // Simultaneous: b yields to the vehicle on its right.
   if (RIGHT_OF[b.dir] === a.dir) return true
@@ -69,8 +79,15 @@ function isCandidate(v, lights) {
   const committed = pastStopLine(v.dir, v.along)
   if (!committed && !inHotspot(v)) return false
   // A vehicle whose signal is red is not contending (the signal already holds
-  // it); one past the stop line is committed regardless of the signal.
-  return committed || lights[v.dir] !== LIGHT.RED
+  // it); one past the stop line is committed regardless of the signal. At an
+  // all-way stop, a vehicle contends only after its full stop at the line.
+  const light = lights[v.dir]
+  if (light === LIGHT.FLASH_RED) return committed || !!v.stopDone
+  return committed || light !== LIGHT.RED
+}
+
+export function isAllWayStop(lights) {
+  return Object.values(lights ?? {}).some((l) => l === LIGHT.FLASH_RED)
 }
 
 // Returns Map<vehicleId, { hold, creep, reason }>.
@@ -78,6 +95,7 @@ function isCandidate(v, lights) {
 //           if already past the stop line)
 //   creep - slow to INTERSECTION.yieldSpeed so an emergency vehicle can pass
 export function planIntersectionAccess(vehicles, lights, simTime = 0) {
+  const timeOf = isAllWayStop(lights) ? stopLineTime : hotspotTime
   const plan = new Map()
   const entryFor = (v) => {
     let e = plan.get(v.id)
@@ -125,10 +143,20 @@ export function planIntersectionAccess(vehicles, lights, simTime = 0) {
   const best = { NS: null, EW: null }
   for (const c of candidates) {
     const axis = axisOf(c.dir)
-    if (!best[axis] || rank(c, best[axis]) < 0) best[axis] = c
+    if (!best[axis] || rank(c, best[axis], timeOf) < 0) best[axis] = c
   }
   let winnerAxis = null
-  if (best.NS && best.EW) winnerAxis = beats(best.NS, best.EW) ? 'NS' : 'EW'
+  if (best.NS && best.EW) winnerAxis = beats(best.NS, best.EW, timeOf) ? 'NS' : 'EW'
+
+  // At an all-way stop, vehicles go strictly in the order they stopped; ones
+  // that stopped at the same moment may go together. Without this, opposing
+  // traffic on the winning road could keep flowing and starve everyone else.
+  let firstStop = Infinity
+  if (timeOf === stopLineTime) {
+    for (const c of candidates) {
+      if (!c.emergency && !pastStopLine(c.dir, c.along)) firstStop = Math.min(firstStop, bucket(timeOf(c)))
+    }
+  }
 
   for (const c of candidates) {
     const axis = axisOf(c.dir)
@@ -139,6 +167,9 @@ export function planIntersectionAccess(vehicles, lights, simTime = 0) {
     } else if (winnerAxis && winnerAxis !== axis) {
       e.hold = true
       e.reason = best[winnerAxis].emergency ? 'yield to emergency' : 'yield (right of way)'
+    } else if (!c.emergency && !pastStopLine(c.dir, c.along) && bucket(timeOf(c)) > firstStop) {
+      e.hold = true
+      e.reason = 'waiting turn (all-way stop)'
     }
   }
 

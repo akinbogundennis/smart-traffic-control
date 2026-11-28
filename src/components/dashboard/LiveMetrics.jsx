@@ -8,7 +8,11 @@ import { WEATHER } from '../../utils/constants.js'
 
 export default function LiveMetrics({ snap }) {
   const m = snap?.metrics
-  const phaseLabel = snap?.phaseKey === 'NS' ? 'North-South' : 'East-West'
+  const phaseLabel = snap?.signalFailure
+    ? 'All-way stop (failure)'
+    : snap?.phaseKey === 'NS'
+      ? 'North-South'
+      : 'East-West'
 
   return (
     <Panel title="Live Metrics" icon={Activity} className="h-full overflow-y-auto">
@@ -29,7 +33,7 @@ export default function LiveMetrics({ snap }) {
 
       <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
         <Info label="Signal phase" value={phaseLabel} />
-        <Info label="Current green" value={`${fmt(snap?.timeToTransition)}s left`} />
+        <Info label="Current green" value={snap?.signalFailure ? '-' : `${fmt(snap?.timeToTransition)}s left`} />
         <Info label="Weather" value={WEATHER[snap?.weatherKey]?.label ?? '-'} />
         <Info label="Sim time" value={`${fmt0(m?.elapsed)}s`} />
       </div>

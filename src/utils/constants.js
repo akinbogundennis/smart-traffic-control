@@ -43,7 +43,18 @@ export const LIGHT = {
   RED: 'red',
   YELLOW: 'yellow',
   GREEN: 'green',
+  // Signal failure: every head flashes red and the intersection runs as an
+  // all-way stop.
+  FLASH_RED: 'flashRed',
 }
+
+// All-way stop rules used while the signal has failed. A vehicle must come to
+// a full stop at the line for STOP_DWELL seconds before it may proceed. Order
+// of arrival at the line decides who goes next.
+export const ALL_WAY_STOP = Object.freeze({
+  stopDwell: 0.6, // s stopped at the line before the vehicle counts as stopped
+  lineTolerance: 2.5, // px: how close to the line the front bumper must be
+})
 
 // Stage within a signal cycle. ALL_RED is the safety clearance interval.
 export const STAGE = {
@@ -122,6 +133,12 @@ export const EMERGENCY_LANE = 0.5
 // Weather - affects movement AND signal timing (prompt section 7)
 // ---------------------------------------------------------------------------
 
+// Adaptive-control adjustments per weather:
+//   greenFactor       scales computed green time (slower discharge needs more)
+//   minGreenExtra     seconds added to every minimum green before a switch
+//   clearRangeFactor  scales the distance the opposing road must be empty
+//                     before the hotspot sensor may end a green early
+// advisory (null in clear weather) drives the "proceed with caution" warning.
 export const WEATHER = {
   clear: {
     label: 'Clear',
@@ -130,6 +147,10 @@ export const WEATHER = {
     yellow: TIMING.yellow,
     allRed: TIMING.allRed,
     stoppingFactor: 1.0, // multiplier on stopping distance
+    greenFactor: 1.0,
+    minGreenExtra: 0,
+    clearRangeFactor: 1.0,
+    advisory: null,
   },
   rain: {
     label: 'Heavy Rain',
@@ -138,6 +159,14 @@ export const WEATHER = {
     yellow: TIMING.yellow + 1,
     allRed: TIMING.allRed + 1.5,
     stoppingFactor: 1.6,
+    greenFactor: 1.15,
+    minGreenExtra: 2,
+    clearRangeFactor: 1.4,
+    advisory: {
+      title: 'CAUTION · HEAVY RAIN',
+      message: 'Wet road. Slow down and proceed with caution.',
+      sign: 'WET ROAD',
+    },
   },
   fog: {
     label: 'Fog',
@@ -146,6 +175,14 @@ export const WEATHER = {
     yellow: TIMING.yellow + 2,
     allRed: TIMING.allRed + 2,
     stoppingFactor: 1.4,
+    greenFactor: 1.25,
+    minGreenExtra: 4,
+    clearRangeFactor: 1.6,
+    advisory: {
+      title: 'CAUTION · FOG',
+      message: 'Low visibility. Slow down and proceed with caution.',
+      sign: 'LOW VISIBILITY',
+    },
   },
 }
 export const WEATHER_KEYS = Object.keys(WEATHER)

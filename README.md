@@ -147,6 +147,14 @@ npm run test:watch # re-run on file changes
 - Traffic volume presets (Low / Normal / Rush Hour / Heavy / Custom) and
   per-direction demand sliders.
 - Weather presets (Clear / Heavy Rain / Fog) affecting movement and timing.
+  In rain and fog the adaptive controller lengthens greens, raises minimum
+  greens, and needs a longer clear distance before a hotspot early release.
+- "Proceed with caution" warning in rain and fog: a dashboard banner, flashing
+  amber roadside signs on every approach, and an event-log entry.
+- Signal failure mode: all lights flash red and the intersection runs as an
+  all-way stop. Every vehicle stops at the line, and vehicles go in the order
+  they stopped (simultaneous arrivals yield to the right). Emergency vehicles
+  keep priority.
 - Emergency vehicle injection from any approach with safe priority.
 - Live sensor visualization toggle.
 - Live metrics: generated, processed, avg wait, current/avg/max queue,

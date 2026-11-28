@@ -83,6 +83,21 @@ describe('Property 7: Signal Assemblies Exactly Project Approach State', () => {
     expect(face.y).toBeCloseTo(-f.y, 9)
   })
 
+  it('flashes only the red lens on every head during signal failure', () => {
+    const failed = { north: 'flashRed', south: 'flashRed', east: 'flashRed', west: 'flashRed' }
+    const warned = []
+    for (const on of [true, false]) {
+      for (const a of signalDescriptors(failed, (d) => warned.push(d), on)) {
+        expect(a.state).toBe('flashRed')
+        for (const h of a.heads) {
+          const lit = h.lenses.filter((l) => l.on).map((l) => l.color)
+          expect(lit).toEqual(on ? ['red'] : [])
+        }
+      }
+    }
+    expect(warned).toEqual([]) // flashing red is a valid state, not an error
+  })
+
   it('fails closed to red for an unknown light value', () => {
     const warned = []
     const a = signalDescriptors({ north: 'purple', south: undefined }, (d, v) => warned.push([d, v]))

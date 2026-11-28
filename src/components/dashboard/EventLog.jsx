@@ -8,6 +8,7 @@ const KIND_COLOR = {
   signal: 'text-signal-green',
   adaptive: 'text-accent',
   hotspot: 'text-signal-yellow',
+  warning: 'text-signal-yellow font-semibold',
   emergency: 'text-danger',
   info: 'text-muted',
 }

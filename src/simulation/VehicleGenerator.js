@@ -66,6 +66,9 @@ export function makeVehicle(gen, rng, { dir, lane, simTime, type, emergency, tur
     arrivalTime: null, // sim time the vehicle first reached the hotspot / claimed the box
     turn: emergency ? TURN.STRAIGHT : (turn ?? TURN.STRAIGHT),
     turned: false, // true once a left or right turn has been made
+    stopDone: false, // all-way stop: completed a full stop at the line
+    stopArrival: null, // all-way stop: sim time the full stop was completed
+    stopTimer: 0, // all-way stop: seconds at rest at the line so far
   }
 }
 

@@ -12,6 +12,9 @@
 //  - Emergency:   emergency vehicles do not stop for signals. They ride the
 //                 lane line between the two lanes (lane 0.5), so they pass
 //                 queued traffic. They still stop for the box access plan.
+//  - Signal failure: with every light flashing red, each vehicle stops at the
+//                 line for a moment (an all-way stop), then IntersectionManager
+//                 lets vehicles go in the order they stopped.
 //  - Access plan: IntersectionManager may hold a vehicle out of the box (a
 //                 conflicting vehicle is crossing, or another vehicle has the
 //                 right of way) or tell it to creep so an emergency vehicle can
@@ -33,6 +36,7 @@ import {
   VEHICLE_STATUS,
   WEATHER,
   INTERSECTION,
+  ALL_WAY_STOP,
 } from '../utils/constants.js'
 import {
   stopLineAlong,
@@ -44,7 +48,7 @@ import {
   gapToBox,
   inHotspot,
 } from '../utils/geometry.js'
-import { planIntersectionAccess } from './IntersectionManager.js'
+import { planIntersectionAccess, isAllWayStop } from './IntersectionManager.js'
 import { turnHoldDistance, distanceToTurnPoint, turnAllowed, applyTurn } from './turns.js'
 
 // Convert a forward distance back into an `along` delta for the direction.
@@ -79,6 +83,7 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
 
   // Who may enter the box, and who must slow for an emergency vehicle.
   const plan = planIntersectionAccess(vehicles, lights, simTime)
+  const allWayStop = isAllWayStop(lights)
 
   // Group vehicles by (dir, lane) and sort by forward progress descending so
   // the leader (closest to the intersection) is first. Car-following then just
@@ -120,13 +125,16 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
       }
 
       // 2) Respect the signal (regular vehicles only) if not yet committed.
-      if (!v.emergency && !committed && light !== LIGHT.GREEN) {
+      //    A flashing red works like a stop sign: stop at the line, then the
+      //    access plan below decides when it is this vehicle's turn.
+      const flashing = light === LIGHT.FLASH_RED
+      if (!v.emergency && !committed && light !== LIGHT.GREEN && !(flashing && v.stopDone)) {
         // Stop at the stop line (leave the front bumper just before it).
         const distLine = gapToStopLine(v.dir, v.along, v.length)
         // On yellow, if too close to stop safely, allow crossing (dilemma zone).
         const braking = (v.speed * v.speed) / (2 * VEHICLE.decel) * weather.stoppingFactor
         const canStop = distLine >= braking
-        if (light === LIGHT.RED || canStop) {
+        if (light === LIGHT.RED || flashing || canStop) {
           maxForward = Math.min(maxForward, Math.max(0, distLine))
         }
       }
@@ -143,7 +151,7 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
       // 4) Turns. Left turns wait behind the stop line while oncoming traffic
       //    has priority. Everyone stops on the corner, then swings onto the
       //    outbound lane once the gap is clear.
-      const holdTurn = turnHoldDistance(v, vehicles)
+      const holdTurn = turnHoldDistance(v, vehicles, allWayStop)
       if (holdTurn != null) {
         maxForward = Math.min(maxForward, Math.max(0, holdTurn))
       }
@@ -167,8 +175,20 @@ export function stepMovement(vehicles, { dt, lights, weatherKey, simTime = 0 }) 
       const forward = Math.min(v.speed * dt, maxForward)
       v.along = applyForward(v.dir, v.along, forward)
       v.targetSpeed = desired
-      if (distanceToTurnPoint(v) <= 1 && turnAllowed(v, vehicles)) {
+      if (distanceToTurnPoint(v) <= 1 && turnAllowed(v, vehicles, allWayStop)) {
         applyTurn(v)
+      }
+
+      // All-way stop bookkeeping: a vehicle counts as stopped once it has
+      // been at rest at the line for ALL_WAY_STOP.stopDwell seconds. The time
+      // it finished stopping decides its turn.
+      if (flashing && !v.emergency && !v.stopDone && !pastStopLine(v.dir, v.along)) {
+        const atLine = gapToStopLine(v.dir, v.along, v.length) <= ALL_WAY_STOP.lineTolerance
+        v.stopTimer = atLine && v.speed === 0 ? (v.stopTimer ?? 0) + dt : 0
+        if (v.stopTimer >= ALL_WAY_STOP.stopDwell) {
+          v.stopDone = true
+          v.stopArrival = simTime
+        }
       }
 
       // Hotspot bookkeeping: dwell is the time continuously stopped in the zone.

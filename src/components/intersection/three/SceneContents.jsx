@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import RoadScene from './RoadScene.jsx'
 import Environment from './Environment.jsx'
 import SignalAssemblies from './signals/SignalAssemblies.jsx'
+import WarningSigns from './signals/WarningSigns.jsx'
 import VehicleFleet from './vehicles/VehicleFleet.jsx'
 import HotspotOverlays from './hotspots/HotspotOverlays.jsx'
 import WeatherEffects from './weather/WeatherEffects.jsx'
@@ -77,6 +78,7 @@ export default function SceneContents({ snap, showSensors, quality, onSlow }) {
       <RoadScene quality={quality} look={look} />
       <Environment quality={quality} castShadow={shadows} />
       <SignalAssemblies lights={lights} />
+      <WarningSigns advisory={snap?.advisory} />
       {snap && <VehicleFleet vehicles={snap.vehicles} />}
       <HotspotOverlays readings={snap?.readings} visible={showSensors} />
       <WeatherEffects look={look} quality={quality} />

@@ -1,4 +1,7 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { LIGHT } from '../../../../utils/constants.js'
+import { flashOn } from '../../warningSigns.js'
 import * as THREE from 'three'
 import { useSharedResources } from '../resources.js'
 import { worldToScene } from '../sceneGeometry.js'
@@ -121,6 +124,14 @@ const warnLight = (dir, value) => {
 export default function SignalAssemblies({ lights }) {
   const resources = useSharedResources()
   const glow = useGlowMaterials()
-  const assemblies = useMemo(() => signalDescriptors(lights, warnLight), [lights])
+  // Flashing red only re-renders on each on/off change, twice a second.
+  const flashing = Object.values(lights).some((l) => l === LIGHT.FLASH_RED)
+  const [blink, setBlink] = useState(true)
+  useFrame(() => {
+    if (!flashing) return
+    const on = flashOn(performance.now())
+    if (on !== blink) setBlink(on)
+  })
+  const assemblies = useMemo(() => signalDescriptors(lights, warnLight, blink), [lights, blink])
   return assemblies.map((a) => <Assembly key={a.dir} assembly={a} resources={resources} glow={glow} />)
 }
